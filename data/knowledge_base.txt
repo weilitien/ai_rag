@@ -1,0 +1,7 @@
+FastAPI is a Python web framework that provides high performance and automatic request validation using Pydantic. It is a good choice for AI backend services because it supports async endpoints and is easy to integrate with model inference APIs.
+---
+RAG stands for Retrieval-Augmented Generation. A typical RAG flow is: user question -> embedding -> vector database retrieval -> prompt with context -> LLM answer. RAG is commonly used to reduce hallucination and allow LLM applications to use private or up-to-date knowledge.
+---
+When building AI backend systems, common production concerns include latency, retries, timeout handling, structured output validation, cost monitoring, logging, and observability. For long-running inference, teams often use async processing, background jobs, or streaming responses.
+---
+Structured output validation is important when LLM output is consumed by downstream business logic. A common pattern is to define response schemas with Pydantic and add retry or fallback logic when parsing fails.
