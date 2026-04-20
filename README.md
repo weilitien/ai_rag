@@ -1,34 +1,37 @@
-# AI RAG Backend Demo
+# Weii World Encyclopedia — RAG API
 
-這是一個面試用的最小可行專案：**FastAPI + RAG + OpenAI + Chroma**。
+A RAG-powered encyclopedia API for **Weii**, an imaginary world. Ask questions in natural language and get answers grounded in the world's lore — powered by FastAPI, OpenAI embeddings, and in-memory vector search.
 
-## 功能
-- `/health`：檢查服務狀態
-- `/ask`：輸入問題，先做向量檢索，再交給 LLM 回答
+## Features
+- `/health` — check service status and number of loaded chunks
+- `/ask` — ask any question about Weii; returns an answer, source files, and retrieved context
 
-## 為什麼這個專案適合面試
-你可以用它展示：
-- FastAPI API 設計
-- RAG 流程理解
-- in-memory 檢索
-- Async 呼叫 LLM
-- 錯誤處理與 schema 設計
-
-## 專案結構
-```bash
-ai_rag_backend_project/
-├─ app/
-│  ├─ __init__.py
-│  ├─ main.py
-│  └─ rag_service.py
-├─ data/
-│  └─ knowledge_base.txt
-├─ .env.example
-├─ requirements.txt
-└─ README.md
+## RAG Flow
+```
+User question → OpenAI Embedding → Cosine similarity search → Top-K chunks retrieved → LLM answers with context
 ```
 
-## 安裝
+## Project Structure
+```
+ai_rag_backend_project/
+├── app/
+│   ├── __init__.py
+│   ├── main.py           # FastAPI routes
+│   └── rag_service.py    # Embedding, retrieval, LLM call
+├── data/
+│   ├── world_overview.md
+│   ├── population.md
+│   ├── races.md
+│   ├── politics.md
+│   ├── geography.md
+│   ├── history.md
+│   └── culture.md
+├── .env.example
+├── requirements.txt
+└── README.md
+```
+
+## Setup
 ```bash
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
@@ -36,58 +39,51 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-把 `.env` 內的 `OPENAI_API_KEY` 改成你的金鑰。
+Edit `.env` and set your `OPENAI_API_KEY`.
 
-## 啟動
+## Start
 ```bash
 uvicorn app.main:app --reload
 ```
 
-## 測試 API
+## Interactive API Docs
+Open in your browser after starting the server:
+```
+http://127.0.0.1:8000/docs
+```
+This gives you a full interactive UI to test all endpoints without writing any code.
+
+## Example Requests
+
+**Health check:**
 ```bash
 curl http://127.0.0.1:8000/health
 ```
 
+**Ask a question:**
 ```bash
 curl -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
-  -d '{"question": "Why is FastAPI good for AI backend services?", "top_k": 3}'
+  -d '{"question": "What races live in Weii?", "top_k": 3}'
 ```
 
-## 面試講法
-### 1. RAG 流程
-User question → Embedding → Vector DB retrieval → Context injection → LLM answer
+**Example response:**
+```json
+{
+  "question": "What races live in Weii?",
+  "answer": "Weii is home to five major races: the Ashborn, Stonewarden, Silvenveil, Dustwalker, and Ironblood...",
+  "retrieved_chunks": ["..."],
+  "sources": ["races.md", "population.md"]
+}
+```
 
-### 2. 為什麼用 FastAPI
-- 效能好
-- 支援 async
-- Pydantic 驗證方便
-- 很適合做 AI inference gateway
-
-### 3. 你還可以怎麼加強
-- 加 `/ask/structured`，用 Pydantic 驗證模型輸出
-- 加 Redis / Celery 做非同步任務
-- 加 logging / metrics / token cost tracking
-- 把 `knowledge_base.txt` 改成 PDF / DB / S3 文件來源
-
-## 常見面試追問
-### Q1. 怎麼降低 hallucination？
-- 用 RAG
-- 控制 prompt
-- structured output validation
-- fallback / retry
-
-### Q2. 如果 LLM 很慢怎麼辦？
-- async endpoints
-- background jobs
-- streaming response
-- cache
-- timeout / retry
-
-### Q3. 為什麼不用傳統 DB 搜尋？
-傳統 keyword search 對語意理解有限，向量搜尋更適合非結構化知識檢索。
-
+## Adding World Lore
+All knowledge lives in the `data/` folder as `.md` or `.txt` files. To add new topics:
+1. Create a new file, e.g. `data/economy.md`
+2. Write content in plain English using `##` headings
+3. Restart the server — it auto-loads all files on startup
 
 ## Notes
-- This revised version avoids `chromadb` to reduce installation issues on local environments.
-- Retrieval is implemented in memory using OpenAI embeddings + cosine similarity, which is enough for interview demos.
+- Retrieval uses OpenAI embeddings + cosine similarity (in-memory, no vector DB required)
+- Each chunk returned includes its source filename so answers are traceable
+- Adding more detail to `data/` files directly improves answer quality

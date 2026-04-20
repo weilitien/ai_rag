@@ -1,5 +1,6 @@
 import math
 import os
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
@@ -14,7 +15,7 @@ class RAGService:
         self.client: AsyncOpenAI | None = None
         self.chat_model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4.1-mini")
         self.embedding_model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-        self.docs_path = os.getenv("DOCS_PATH", "data/knowledge_base.txt")
+        self.docs_dir = os.getenv("DOCS_DIR", "data")
         self.chunks: list[dict[str, Any]] = []
         self.initialized = False
 
@@ -25,17 +26,31 @@ class RAGService:
 
         self.client = AsyncOpenAI(api_key=api_key)
 
-        raw_text = self._load_docs(self.docs_path)
-        chunks = self._split_text(raw_text, chunk_size=400, overlap=80)
-        self.chunks = await self._embed_chunks(chunks)
+        all_chunks = self._load_all_docs(self.docs_dir)
+        self.chunks = await self._embed_chunks(all_chunks)
         self.initialized = True
 
-    def _load_docs(self, path: str) -> str:
-        if not os.path.exists(path):
-            raise FileNotFoundError(f"Knowledge base file not found: {path}")
+    def _load_all_docs(self, docs_dir: str) -> list[dict[str, str]]:
+        """Scan docs_dir and load all .txt / .md files, returning chunks with source metadata."""
+        dir_path = Path(docs_dir)
+        if not dir_path.exists():
+            raise FileNotFoundError(f"Docs directory not found: {docs_dir}")
 
-        with open(path, "r", encoding="utf-8") as f:
-            return f.read().strip()
+        all_chunks: list[dict[str, str]] = []
+        for file_path in sorted(dir_path.glob("**/*")):
+            if file_path.suffix not in {".txt", ".md"}:
+                continue
+            text = file_path.read_text(encoding="utf-8").strip()
+            if not text:
+                continue
+            source = file_path.name
+            for chunk_text in self._split_text(text):
+                all_chunks.append({"text": chunk_text, "source": source})
+
+        if not all_chunks:
+            raise ValueError(f"No .txt or .md files found in: {docs_dir}")
+
+        return all_chunks
 
     def _split_text(self, text: str, chunk_size: int = 400, overlap: int = 80) -> list[str]:
         if not text:
@@ -50,30 +65,27 @@ class RAGService:
             chunk = text[start:end].strip()
             if chunk:
                 chunks.append(chunk)
-
             if end == text_length:
                 break
-
             start = max(end - overlap, 0)
 
         return chunks
 
-    async def _embed_chunks(self, chunks: list[str]) -> list[dict[str, Any]]:
+    async def _embed_chunks(self, chunks: list[dict[str, str]]) -> list[dict[str, Any]]:
         if self.client is None:
             raise RuntimeError("OpenAI client is not initialized")
 
         embedded_chunks: list[dict[str, Any]] = []
-
         for chunk in chunks:
             response = await self.client.embeddings.create(
                 model=self.embedding_model,
-                input=chunk,
+                input=chunk["text"],
             )
-            embedding = response.data[0].embedding
             embedded_chunks.append(
                 {
-                    "text": chunk,
-                    "embedding": embedding,
+                    "text": chunk["text"],
+                    "source": chunk["source"],
+                    "embedding": response.data[0].embedding,
                 }
             )
 
@@ -93,56 +105,54 @@ class RAGService:
         dot_product = sum(x * y for x, y in zip(a, b))
         norm_a = math.sqrt(sum(x * x for x in a))
         norm_b = math.sqrt(sum(y * y for y in b))
-
         if norm_a == 0 or norm_b == 0:
             return 0.0
-
         return dot_product / (norm_a * norm_b)
 
-    async def retrieve(self, question: str, top_k: int = 3) -> list[str]:
+    async def retrieve(self, question: str, top_k: int = 3) -> list[dict[str, str]]:
         if not self.initialized:
             raise RuntimeError("RAG service is not initialized")
 
         query_embedding = await self._embed_query(question)
 
-        scored_chunks: list[tuple[float, str]] = []
+        scored: list[tuple[float, dict[str, str]]] = []
         for item in self.chunks:
             score = self._cosine_similarity(query_embedding, item["embedding"])
-            scored_chunks.append((score, item["text"]))
+            scored.append((score, {"text": item["text"], "source": item["source"]}))
 
-        scored_chunks.sort(key=lambda x: x[0], reverse=True)
-        return [text for _, text in scored_chunks[:top_k]]
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [chunk for _, chunk in scored[:top_k]]
 
     async def ask(self, question: str, top_k: int = 3) -> dict[str, Any]:
         if self.client is None:
             raise RuntimeError("OpenAI client is not initialized")
 
-        retrieved_chunks = await self.retrieve(question, top_k=top_k)
-        context = "\n\n".join(retrieved_chunks)
+        retrieved = await self.retrieve(question, top_k=top_k)
 
-        prompt = f"""
-You are a helpful AI assistant.
-Answer the user's question only based on the provided context.
+        context_blocks = [f"[Source: {c['source']}]\n{c['text']}" for c in retrieved]
+        context = "\n\n".join(context_blocks)
+
+        prompt = f"""You are the official encyclopedia AI of an imaginary world.
+Answer questions based strictly on the provided context.
 If the answer cannot be found in the context, say you are not sure.
+Always cite which source file the information comes from.
 
 Context:
 {context}
 
 Question:
-{question}
-""".strip()
+{question}""".strip()
 
         response = await self.client.responses.create(
             model=self.chat_model,
             input=prompt,
         )
 
-        answer = response.output_text.strip()
-
         return {
             "question": question,
-            "answer": answer,
-            "retrieved_chunks": retrieved_chunks,
+            "answer": response.output_text.strip(),
+            "retrieved_chunks": [c["text"] for c in retrieved],
+            "sources": list(dict.fromkeys(c["source"] for c in retrieved)),
         }
 
 
