@@ -15,7 +15,6 @@ class AskResponse(BaseModel):
     question: str
     answer: str
     retrieved_chunks: list[str]
-    sources: list[str]
 
 
 @asynccontextmanager
@@ -25,16 +24,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Imaginary World Encyclopedia API",
-    description="RAG-powered encyclopedia for an imaginary world",
-    version="2.0.0",
+    title="AI RAG Backend Project",
+    description="A simple FastAPI + RAG demo project",
+    version="1.0.0",
     lifespan=lifespan,
 )
 
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "chunks_loaded": len(rag_service.chunks)}
+    return {"status": "ok"}
 
 
 @app.post("/ask", response_model=AskResponse)
